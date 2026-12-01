@@ -54,11 +54,11 @@ contract DeployLocal is Script {
 
         // 3. Mine an address whose low bits carry the hook's permission flags, deploy with CREATE2
         uint160 flags = uint160(Hooks.BEFORE_INITIALIZE_FLAG | Hooks.BEFORE_SWAP_FLAG | Hooks.AFTER_SWAP_FLAG);
-        bytes memory args = abi.encode(IPoolManager(address(manager)), arbiter, treasury, MAX_PEG_DEVIATION);
+        bytes memory args = abi.encode(IPoolManager(address(manager)), arbiter, treasury, treasury, MAX_PEG_DEVIATION);
         (address hookAddress, bytes32 salt) =
             HookMiner.find(CREATE2_FACTORY, flags, type(DepositLockHook).creationCode, args);
         DepositLockHook hook =
-            new DepositLockHook{salt: salt}(IPoolManager(address(manager)), arbiter, treasury, MAX_PEG_DEVIATION);
+            new DepositLockHook{salt: salt}(IPoolManager(address(manager)), arbiter, treasury, treasury, MAX_PEG_DEVIATION);
         require(address(hook) == hookAddress, "hook address mismatch");
 
         // 4. Pool at price 1.0 with some ordinary LP liquidity

@@ -16,6 +16,8 @@ import {BeforeSwapDelta, BeforeSwapDeltaLibrary} from "@uniswap/v4-core/src/type
 import {ModifyLiquidityParams, SwapParams} from "@uniswap/v4-core/src/types/PoolOperation.sol";
 import {ERC20} from "solmate/src/tokens/ERC20.sol";
 import {SafeTransferLib} from "solmate/src/utils/SafeTransferLib.sol";
+import {EIP712} from "@openzeppelin/contracts/utils/cryptography/EIP712.sol";
+import {ECDSA} from "@openzeppelin/contracts/utils/cryptography/ECDSA.sol";
 
 /// @title DepositLock by UltraRentz
 /// @notice A curated vault for tenancy deposits that lends them to a Uniswap v4
@@ -58,7 +60,7 @@ import {SafeTransferLib} from "solmate/src/utils/SafeTransferLib.sol";
 ///   - Both tokens are stablecoins pegged to the same unit with equal decimals,
 ///     so the vault values them 1:1.
 ///   - One pool per hook instance.
-contract DepositLockHook is BaseHook {
+contract DepositLockHook is BaseHook, EIP712 {
     using PoolIdLibrary for PoolKey;
     using StateLibrary for IPoolManager;
     using TransientStateLibrary for IPoolManager;
@@ -105,6 +107,17 @@ contract DepositLockHook is BaseHook {
     /// @notice Letting agent attached to a tenancy, if any. Earns 5% of yield, never principal.
     mapping(uint256 => address) public agentOf;
 
+    /// @notice Can pause new deposits and JIT liquidity in an incident. Can never block a release
+    ///         or touch funds. Intended to be the UltraRentz multisig.
+    address public guardian;
+    address public pendingGuardian;
+    bool public paused;
+
+    /// @notice Per-signer nonces for signed release approvals.
+    mapping(address => uint256) public nonces;
+    bytes32 public constant RELEASE_TYPEHASH =
+        keccak256("ReleaseApproval(uint256 tenancyId,address signer,uint256 nonce,uint256 deadline)");
+
     PoolKey public poolKey;
     bool public poolSet;
 
@@ -127,6 +140,9 @@ contract DepositLockHook is BaseHook {
     event ClaimRaised(uint256 indexed id, address indexed landlord);
     event Paid(uint256 indexed id, address indexed to, uint256 amount0, uint256 amount1);
     event AgentAttached(uint256 indexed id, address indexed agent);
+    event PausedSet(bool paused);
+    event GuardianTransferStarted(address indexed current, address indexed pending);
+    event GuardianTransferred(address indexed previous, address indexed current);
     event Settled(uint256 indexed id, uint256 principal, uint256 yield, uint256 landlordAward);
 
     error ZeroAddress();
@@ -146,14 +162,52 @@ contract DepositLockHook is BaseHook {
     error ClaimWindowOpen();
     error InvalidSplit();
     error SwapInProgress();
+    error Paused();
+    error NotGuardian();
+    error SignatureExpired();
+    error InvalidSigner();
 
-    constructor(IPoolManager _manager, address _arbiter, address _treasury, int24 _maxPegDeviation)
-        BaseHook(_manager)
-    {
-        if (_arbiter == address(0) || _treasury == address(0)) revert ZeroAddress();
+    constructor(
+        IPoolManager _manager,
+        address _arbiter,
+        address _treasury,
+        address _guardian,
+        int24 _maxPegDeviation
+    ) BaseHook(_manager) EIP712("DepositLock", "1") {
+        if (_arbiter == address(0) || _treasury == address(0) || _guardian == address(0)) revert ZeroAddress();
         arbiter = _arbiter;
         treasury = _treasury;
+        guardian = _guardian;
         maxPegDeviation = _maxPegDeviation;
+    }
+
+    // ------------------------------------------------------------------
+    // Guardian: incident response that can never trap funds
+    // ------------------------------------------------------------------
+
+    modifier onlyGuardian() {
+        if (msg.sender != guardian) revert NotGuardian();
+        _;
+    }
+
+    /// @notice Pausing stops new deposits and JIT liquidity. Swaps still run on ordinary pool
+    ///         liquidity, and every release path keeps working.
+    function setPaused(bool _paused) external onlyGuardian {
+        paused = _paused;
+        emit PausedSet(_paused);
+    }
+
+    /// @notice Two-step handover, so a typo can't hand control to a dead address.
+    function transferGuardian(address next) external onlyGuardian {
+        pendingGuardian = next;
+        emit GuardianTransferStarted(guardian, next);
+    }
+
+    function acceptGuardian() external {
+        if (msg.sender != pendingGuardian) revert NotGuardian();
+        emit GuardianTransferred(guardian, msg.sender);
+        guardian = msg.sender;
+        pendingGuardian = address(0);
     }
 
     function getHookPermissions() public pure override returns (Hooks.Permissions memory) {
@@ -233,6 +287,7 @@ contract DepositLockHook is BaseHook {
         returns (uint256 id)
     {
         if (jitActive) revert SwapInProgress();
+        if (paused) revert Paused();
         if (!poolSet) revert PoolNotSet();
         if (amount == 0) revert ZeroAmount();
         if (tenant == address(0) || landlord == address(0)) revert ZeroAddress();
@@ -288,7 +343,7 @@ contract DepositLockHook is BaseHook {
     {
         (uint160 sqrtPriceX96, int24 tick,,) = poolManager.getSlot0(key.toId());
 
-        if (totalShares > 0 && tick >= -maxPegDeviation && tick <= maxPegDeviation) {
+        if (!paused && totalShares > 0 && tick >= -maxPegDeviation && tick <= maxPegDeviation) {
             int24 spacing = key.tickSpacing;
             int24 base = _floorTick(tick, spacing);
             int24 lower;
@@ -375,13 +430,34 @@ contract DepositLockHook is BaseHook {
 
     /// @notice Route 1. Tenant and landlord each sign off; the second approval pays the tenant.
     function approveRelease(uint256 id) external {
+        _approve(id, msg.sender);
+    }
+
+    /// @notice Route 1 without a transaction from the party: tenant or landlord signs an
+    ///         EIP-712 ReleaseApproval off-chain and anyone (e.g. a letting agent) submits it.
+    /// @dev OpenZeppelin's ECDSA rejects high-s (malleable) signatures. Nonces stop replay,
+    ///      and the domain separator binds the signature to this chain and this contract.
+    function approveReleaseWithSig(uint256 id, address signer, uint256 deadline, bytes calldata signature) external {
+        if (block.timestamp > deadline) revert SignatureExpired();
+        bytes32 digest =
+            _hashTypedDataV4(keccak256(abi.encode(RELEASE_TYPEHASH, id, signer, nonces[signer]++, deadline)));
+        if (ECDSA.recover(digest, signature) != signer) revert InvalidSigner();
+        _approve(id, signer);
+    }
+
+    /// @notice EIP-712 domain separator, for off-chain signers.
+    function DOMAIN_SEPARATOR() external view returns (bytes32) {
+        return _domainSeparatorV4();
+    }
+
+    function _approve(uint256 id, address who) private {
         Tenancy storage t = tenancies[id];
         if (t.status != Status.Active) revert NotActive(id);
 
-        if (msg.sender == t.tenant) t.tenantApproved = true;
-        else if (msg.sender == t.landlord) t.landlordApproved = true;
+        if (who == t.tenant) t.tenantApproved = true;
+        else if (who == t.landlord) t.landlordApproved = true;
         else revert NotParty();
-        emit ReleaseApproved(id, msg.sender);
+        emit ReleaseApproved(id, who);
 
         if (t.tenantApproved && t.landlordApproved) _payOut(id, t, 0);
     }

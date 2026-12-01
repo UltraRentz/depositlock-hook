@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.26;
 
-import {DepositLockHookTest} from "./DepositLockHook.t.sol";
+import {DepositLockFixture} from "./Fixture.sol";
 import {V4Quoter} from "@uniswap/v4-periphery/src/lens/V4Quoter.sol";
 import {IV4Quoter} from "@uniswap/v4-periphery/src/interfaces/IV4Quoter.sol";
 import {BalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
@@ -9,7 +9,7 @@ import {BalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
 /// Routers price v4 pools with the V4Quoter, which simulates the swap
 /// (hooks included) and reverts with the result. These tests check that
 /// a quote matches the real swap exactly, with the vault's JIT liquidity live.
-contract QuoterTest is DepositLockHookTest {
+contract QuoterTest is DepositLockFixture {
     V4Quoter quoter;
 
     function setUp() public override {
