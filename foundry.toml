@@ -1,0 +1,19 @@
+[profile.default]
+src = "src"
+test = "test"
+out = "out"
+libs = ["node_modules"]
+solc_version = "0.8.26"
+evm_version = "cancun"
+via_ir = true
+optimizer = true
+optimizer_runs = 44444444
+bytecode_hash = "none"
+allow_internal_expect_revert = true
+remappings = [
+  "@uniswap/v4-core/=node_modules/@uniswap/v4-core/",
+  "@uniswap/v4-periphery/=node_modules/@uniswap/v4-periphery/",
+  "forge-std/=node_modules/@uniswap/v4-core/lib/forge-std/src/",
+  "solmate/=node_modules/@uniswap/v4-core/lib/solmate/",
+  "@openzeppelin/=node_modules/@uniswap/v4-core/lib/openzeppelin-contracts/",
+]

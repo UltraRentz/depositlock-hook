@@ -1,0 +1,21 @@
+{
+  "name": "depositlock-hook",
+  "version": "1.0.0",
+  "description": "DepositLock: a Uniswap v4 hook that turns tenancy deposits into a yield vault (UltraRentz)",
+  "scripts": {
+    "test": "forge test",
+    "build": "forge build"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "MIT",
+  "dependencies": {
+    "@foundry-rs/forge": "^1.7.1",
+    "@uniswap/v4-core": "^1.0.2",
+    "@uniswap/v4-periphery": "^1.0.3"
+  },
+  "devDependencies": {
+    "@foundry-rs/anvil": "^1.7.1",
+    "solc": "^0.8.26"
+  }
+}
