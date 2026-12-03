@@ -348,22 +348,23 @@ contract DepositLockHook is BaseHook, EIP712 {
             int24 base = _floorTick(tick, spacing);
             int24 lower;
             int24 upper;
-            bool atParOrBetter;
             if (params.zeroForOne) {
                 // Price falls: trader buys token1, so quote token1 just below the price.
-                upper = base;
-                lower = base - spacing * JIT_WIDTH;
-                // Selling token1 for token0 is at par or better only at prices <= 1.0.
-                atParOrBetter = upper <= 0;
+                // Selling token1 for token0 is at par or better only at prices <= 1.0 (tick <= 0),
+                // so the range is capped at par: above par the vault waits until the swap
+                // brings the price down to 1.0, and only fills from there.
+                upper = base < 0 ? base : int24(0);
+                lower = upper - spacing * JIT_WIDTH;
             } else {
                 // Price rises: trader buys token0, so quote token0 just above the price.
-                lower = base + spacing;
+                // Selling token0 for token1 is at par or better only at prices >= 1.0 (tick >= 0),
+                // so the range never starts below par.
+                lower = base + spacing > 0 ? base + spacing : int24(0);
                 upper = lower + spacing * JIT_WIDTH;
-                // Selling token0 for token1 is at par or better only at prices >= 1.0.
-                atParOrBetter = lower >= 0;
             }
-            // Never sell a deposit below par: skip and let the pool's other LPs fill.
-            if (!atParOrBetter) return (BaseHook.beforeSwap.selector, BeforeSwapDeltaLibrary.ZERO_DELTA, 0);
+            // The range is now always at par or better and always one-sided: entirely below the
+            // price for zeroForOne (upper <= base <= tick), entirely above it otherwise
+            // (lower > tick), so it holds only the token the trader is buying.
 
             // Leave 2 wei of headroom: adding liquidity rounds the owed amounts up.
             uint256 bal0 = _balance(key.currency0);

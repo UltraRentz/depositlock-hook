@@ -357,10 +357,23 @@ contract DepositLockHookTest is DepositLockFixture {
         assertLt(tick, 0);
         assertGt(tick, -MAX_PEG_DEVIATION);
 
-        // A trader now buying token0 below par must not be filled by the vault.
+        // A trader now buying token0 below par must not be filled by the vault: its range starts
+        // at par, so this small swap never reaches it. The only cost is Uniswap's add/remove
+        // rounding (at most 2 wei), never a below-par fill.
         uint256 before = hook.totalAssets();
         swap(key, false, -1e17, ZERO_BYTES);
-        assertGe(hook.totalAssets(), before);
+        assertGe(hook.totalAssets() + 2, before, "no below-par fill, only rounding dust");
+        (, int24 tickAfter,,) = manager.getSlot0(key.toId());
+        assertLt(tickAfter, 0, "swap stayed below par, so the vault was never touched");
+    }
+
+    function test_belowPar_bigSwapFillsVaultOnlyFromPar() public {
+        _deposit(tenant);
+        swap(key, true, -1e18, ZERO_BYTES); // price below par
+        uint256 before = hook.totalAssets();
+        // A large buy pushes the price up through par; the vault only sells token0 at par or above.
+        swap(key, false, -5e18, ZERO_BYTES);
+        assertGt(hook.totalAssets(), before, "vault filled at par or better and earned");
     }
 
     // ---------------- fuzz ----------------
