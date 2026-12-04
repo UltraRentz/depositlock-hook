@@ -1,0 +1,475 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>UltraRentz DepositLock: try it</title>
+<style>
+  :root {
+    --bg: #f6f5f1; --card: #ffffff; --ink: #1d1d1b; --muted: #6b6a65; --line: #e4e2db;
+    --brand: #1f5f4a; --brand-soft: #e3efe9; --warn: #9a5b00; --warn-soft: #fdf1de; --bad: #a12b2b;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--ink); }
+  header { background: var(--brand); color: #fff; padding: 20px 20px 16px; }
+  header .wrap { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+  header h1 { margin: 0; font-size: 22px; }
+  header p { margin: 2px 0 0; opacity: .85; font-size: 14px; }
+  .wrap { max-width: 860px; margin: 0 auto; }
+  main { padding: 20px; }
+  .banner { background: var(--warn-soft); color: var(--warn); border-radius: 10px; padding: 10px 14px; font-size: 14px; margin-bottom: 16px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 18px; margin-bottom: 16px; }
+  .card h2 { margin: 0 0 6px; font-size: 18px; }
+  .card h3 { margin: 0 0 4px; font-size: 16px; }
+  .muted { color: var(--muted); font-size: 14px; }
+  button { font: inherit; border: 0; border-radius: 10px; padding: 10px 16px; cursor: pointer; background: var(--brand); color: #fff; }
+  button.secondary { background: var(--brand-soft); color: var(--brand); }
+  button.light { background: #fff; color: var(--brand); }
+  button:disabled { opacity: .5; cursor: default; }
+  input { font: inherit; padding: 9px 11px; border: 1px solid var(--line); border-radius: 9px; width: 100%; }
+  label { display: block; font-size: 14px; color: var(--muted); margin: 10px 0 4px; }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; margin: 12px 0; }
+  .stat { background: var(--bg); border-radius: 10px; padding: 10px 12px; }
+  .stat b { display: block; font-size: 20px; }
+  .stat span { font-size: 13px; color: var(--muted); }
+  .tabs { display: flex; gap: 6px; margin-bottom: 16px; flex-wrap: wrap; }
+  .tabs button { background: var(--card); color: var(--ink); border: 1px solid var(--line); }
+  .tabs button.on { background: var(--ink); color: #fff; border-color: var(--ink); }
+  .pill { display: inline-block; font-size: 12px; padding: 2px 9px; border-radius: 99px; background: var(--brand-soft); color: var(--brand); }
+  .pill.warn { background: var(--warn-soft); color: var(--warn); }
+  .pill.done { background: #eee; color: #555; }
+  .tenancy { border-top: 1px solid var(--line); padding-top: 14px; margin-top: 14px; }
+  .tenancy:first-of-type { border-top: 0; padding-top: 0; margin-top: 0; }
+  textarea { font: 12px/1.4 ui-monospace, monospace; width: 100%; min-height: 70px; padding: 8px; border: 1px solid var(--line); border-radius: 9px; }
+  #log { font-size: 14px; }
+  #log div { padding: 6px 0; border-bottom: 1px dashed var(--line); }
+  #log .err { color: var(--bad); }
+  a { color: var(--brand); }
+  .hidden { display: none !important; }
+  code { font-size: 13px; }
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <div>
+      <h1>UltraRentz DepositLock</h1>
+      <p>Your rent deposit, kept safe and earning while you live there.</p>
+    </div>
+    <div class="row">
+      <span id="who" class="muted" style="color:#fff;opacity:.85"></span>
+      <button id="connectBtn" class="light">Connect wallet</button>
+    </div>
+  </div>
+</header>
+
+<main class="wrap">
+  <div class="banner">Test version on the Unichain Sepolia test network. Everything here uses free test money: nothing is real and nothing can be lost.</div>
+
+  <!-- Setup: shown until a DepositLock address is known -->
+  <section id="setup" class="card hidden">
+    <h2>Which DepositLock?</h2>
+    <p class="muted">Paste the DepositLock address from the deploy output. You can also share a link that ends in <code>?hook=0x…</code> so testers skip this step.</p>
+    <div class="row"><input id="hookInput" placeholder="0x…"><button id="hookSave">Use this</button></div>
+  </section>
+
+  <!-- How it works -->
+  <section class="card">
+    <h2>How it works</h2>
+    <p class="muted" style="margin:0">The tenant's deposit goes into DepositLock instead of sitting idle. While the tenancy runs it earns small fees by helping people swap one pound stablecoin for another, and only ever at a fair 1:1 price. At the end, tenant and landlord both sign off and the tenant gets the full deposit back. Only the <b>earnings</b> are shared: 60% tenant, 20% landlord, 15% UltraRentz, 5% letting agent (if there's no agent, that 5% goes to the tenant).</p>
+    <div class="grid" id="poolStats"></div>
+    <div class="row">
+      <button id="tradeBtn" class="secondary">Simulate trading</button>
+      <span class="muted">Test networks have no real traders. This runs a few swaps so you can watch deposits earn.</span>
+    </div>
+  </section>
+
+  <div class="tabs" id="tabs">
+    <button data-role="tenant" class="on">I'm a tenant</button>
+    <button data-role="landlord">I'm a landlord</button>
+    <button data-role="agent">I'm a letting agent</button>
+  </div>
+
+  <!-- Tenant -->
+  <section id="role-tenant">
+    <div class="card">
+      <h2>Pay a deposit</h2>
+      <p class="muted">Step 1: get some free test pounds. Step 2: pay your deposit.</p>
+      <div class="row" style="margin:8px 0 4px">
+        <button id="faucetBtn" class="secondary">Get 1,000 test £</button>
+        <span class="muted" id="balance"></span>
+      </div>
+      <label>Deposit amount (£)</label>
+      <input id="depAmount" type="number" value="750" min="1">
+      <label>Landlord's wallet address</label>
+      <input id="depLandlord" placeholder="0x…">
+      <label>Letting agent's wallet address (optional)</label>
+      <input id="depAgent" placeholder="0x… (leave blank if none)">
+      <label>Tenancy length (months)</label>
+      <input id="depMonths" type="number" value="12" min="1">
+      <div class="row" style="margin-top:14px"><button id="depositBtn">Pay deposit</button></div>
+    </div>
+    <div class="card">
+      <h2>My deposits</h2>
+      <div id="tenantList" class="muted">Connect your wallet to see your deposits.</div>
+    </div>
+  </section>
+
+  <!-- Landlord -->
+  <section id="role-landlord" class="hidden">
+    <div class="card">
+      <h2>Deposits for my properties</h2>
+      <p class="muted">You can see each deposit is held safely and what it has earned. You receive 20% of the earnings when it is released. To agree the release without paying gas, sign it and send the code to your tenant or agent.</p>
+      <div id="landlordList" class="muted">Connect your wallet to see deposits.</div>
+    </div>
+  </section>
+
+  <!-- Agent -->
+  <section id="role-agent" class="hidden">
+    <div class="card">
+      <h2>Tenancies I manage</h2>
+      <p class="muted">You earn 5% of the earnings on each deposit you manage. You never hold or control anyone's money.</p>
+      <div id="agentList" class="muted">Connect your wallet to see tenancies.</div>
+    </div>
+  </section>
+
+  <!-- Relay a signed approval: anyone can submit -->
+  <section class="card">
+    <h2>Submit a signed approval</h2>
+    <p class="muted">Got a sign-off code from a landlord or tenant? Paste it here to send it. Anyone can do this, which is how a landlord agrees the release without paying gas.</p>
+    <textarea id="sigInput" placeholder="Paste the sign-off code"></textarea>
+    <div class="row" style="margin-top:8px"><button id="relayBtn" class="secondary">Submit sign-off</button></div>
+  </section>
+
+  <section class="card">
+    <h2>Activity</h2>
+    <div id="log" class="muted">Nothing yet.</div>
+  </section>
+
+  <p class="muted" id="footer"></p>
+</main>
+
+<script type="module">
+import {
+  createPublicClient, createWalletClient, custom, http, parseAbi, parseUnits, formatUnits,
+  isAddress, getAddress, zeroAddress, defineChain
+} from "https://cdn.jsdelivr.net/npm/viem@2.21.55/+esm";
+
+// ---------- Network & contracts ----------
+const unichainSepolia = defineChain({
+  id: 1301,
+  name: "Unichain Sepolia",
+  nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
+  rpcUrls: { default: { http: ["https://sepolia.unichain.org"] } },
+  blockExplorers: { default: { name: "Uniscan", url: "https://sepolia.uniscan.xyz" } },
+  testnet: true,
+});
+// Uniswap's PoolSwapTest router on Unichain Sepolia. Override with ?router=0x… if needed.
+const params = new URLSearchParams(location.search);
+const SWAP_ROUTER = params.get("router") || "0x9140a78c1A137c7fF1c151EC8231272aF78a99A4";
+const RPC = params.get("rpc") || unichainSepolia.rpcUrls.default.http[0];
+const chain = params.get("rpc") ? { ...unichainSepolia, id: Number(params.get("chain") || 31337), rpcUrls: { default: { http: [RPC] } } } : unichainSepolia;
+
+const hookAbi = parseAbi([
+  "function poolKey() view returns (address currency0, address currency1, uint24 fee, int24 tickSpacing, address hooks)",
+  "function nextTenancyId() view returns (uint256)",
+  "function tenancies(uint256) view returns (address tenant, address landlord, uint64 tenancyEnd, uint8 status, bool tenantApproved, bool landlordApproved, uint256 shares, uint256 principal)",
+  "function agentOf(uint256) view returns (address)",
+  "function valueOf(uint256) view returns (uint256)",
+  "function totalAssets() view returns (uint256)",
+  "function paused() view returns (bool)",
+  "function nonces(address) view returns (uint256)",
+  "function deposit(uint256 amount, address landlord, uint64 tenancyEnd) returns (uint256)",
+  "function depositWithAgent(address tenant, uint256 amount, address landlord, address agent, uint64 tenancyEnd) returns (uint256)",
+  "function approveRelease(uint256 id)",
+  "function approveReleaseWithSig(uint256 id, address signer, uint256 deadline, bytes signature)",
+  "function raiseClaim(uint256 id)",
+  "function releaseUnclaimed(uint256 id)",
+  "event Paid(uint256 indexed id, address indexed to, uint256 amount0, uint256 amount1)",
+]);
+const tokenAbi = parseAbi([
+  "function balanceOf(address) view returns (uint256)",
+  "function allowance(address,address) view returns (uint256)",
+  "function approve(address,uint256) returns (bool)",
+  "function mint(address,uint256)",
+  "function symbol() view returns (string)",
+]);
+const routerAbi = parseAbi([
+  "struct PoolKey { address currency0; address currency1; uint24 fee; int24 tickSpacing; address hooks; }",
+  "struct SwapParams { bool zeroForOne; int256 amountSpecified; uint160 sqrtPriceLimitX96; }",
+  "struct TestSettings { bool takeClaims; bool settleUsingBurn; }",
+  "function swap(PoolKey key, SwapParams params, TestSettings testSettings, bytes hookData) payable returns (int256)",
+]);
+const MIN_PRICE_LIMIT = 4295128739n + 1n;
+const MAX_PRICE_LIMIT = 1461446703485210103287273052203988822378723970342n - 1n;
+const CLAIM_WINDOW = 10n * 24n * 3600n;
+const MAX = 2n ** 256n - 1n;
+const STATUS = ["None", "Active", "Disputed", "Released"];
+
+// ---------- State ----------
+const pub = createPublicClient({ chain, transport: http(RPC) });
+let wallet = null, me = null, hook = null, key = null;
+const sigCodes = {}; // sign-off codes made this session, kept across refreshes
+
+function storedHook() { try { return localStorage.getItem("depositlock.hook"); } catch { return null; } }
+function storeHook(a) { try { localStorage.setItem("depositlock.hook", a); } catch {} }
+
+const $ = (id) => document.getElementById(id);
+const short = (a) => a ? a.slice(0, 6) + "…" + a.slice(-4) : "";
+const same = (a, b) => a && b && a.toLowerCase() === b.toLowerCase();
+function money(wei, dp = 2) {
+  const n = Number(formatUnits(wei, 18));
+  return "£" + n.toLocaleString("en-GB", { minimumFractionDigits: dp, maximumFractionDigits: dp });
+}
+function earn(wei) {
+  const n = Number(formatUnits(wei, 18));
+  if (n === 0) return "£0.00";
+  if (n < 0.01) return "£" + n.toFixed(6);
+  return "£" + n.toLocaleString("en-GB", { minimumFractionDigits: 2, maximumFractionDigits: 4 });
+}
+function log(msg, cls = "") {
+  const box = $("log");
+  if (box.textContent === "Nothing yet.") box.textContent = "";
+  const d = document.createElement("div");
+  if (cls) d.className = cls;
+  d.innerHTML = msg;
+  box.prepend(d);
+}
+function txLink(h) { return `<a target="_blank" rel="noopener" href="${chain.blockExplorers?.default.url}/tx/${h}">view</a>`; }
+function niceError(e) {
+  const m = e?.shortMessage || e?.message || String(e);
+  const map = {
+    NotParty: "That wallet isn't the tenant or landlord on this deposit (or the agent is also the tenant or landlord).",
+    TenancyEndInPast: "The tenancy end date must be in the future.",
+    ZeroAmount: "Enter an amount above zero.",
+    Paused: "New deposits are paused right now. Releases still work.",
+    NotActive: "This deposit has already been released or is in dispute.",
+    ClaimWindowOpen: "The 10-day claim window after the tenancy hasn't finished yet.",
+    ClaimWindowClosed: "The 10-day claim window has closed.",
+    SignatureExpired: "That sign-off code has expired. Ask for a new one.",
+    InvalidSigner: "That sign-off code doesn't match. Ask for a new one.",
+    "User rejected": "You cancelled it in your wallet.",
+  };
+  for (const k in map) if (m.includes(k)) return map[k];
+  return m.split("\n")[0];
+}
+
+async function send(label, req) {
+  const { request } = await pub.simulateContract({ ...req, account: me });
+  const hash = await wallet.writeContract(request);
+  log(`${label}: waiting for confirmation… ${txLink(hash)}`);
+  const r = await pub.waitForTransactionReceipt({ hash });
+  if (r.status !== "success") throw new Error(label + " failed");
+  log(`${label}: done ✓ ${txLink(hash)}`);
+  return r;
+}
+async function ensureAllowance(token, spender, amount) {
+  const a = await pub.readContract({ address: token, abi: tokenAbi, functionName: "allowance", args: [me, spender] });
+  if (a < amount) await send("Allow spending of test £", { address: token, abi: tokenAbi, functionName: "approve", args: [spender, MAX] });
+}
+function busy(btn, on) { btn.disabled = on; if (on) { btn.dataset.t = btn.textContent; btn.textContent = "Working…"; } else if (btn.dataset.t) btn.textContent = btn.dataset.t; }
+async function guarded(btn, fn) {
+  if (!me) { log("Connect your wallet first.", "err"); return; }
+  if (!hook) { log("No DepositLock address set yet.", "err"); return; }
+  busy(btn, true);
+  try { await fn(); } catch (e) { log(niceError(e), "err"); console.error(e); }
+  finally { busy(btn, false); refresh(); }
+}
+
+// ---------- Wallet ----------
+async function connect() {
+  if (!window.ethereum) { log('No wallet found. Install <a href="https://metamask.io" target="_blank">MetaMask</a> or Rabby, then reload.', "err"); return; }
+  wallet = createWalletClient({ chain, transport: custom(window.ethereum) });
+  [me] = await wallet.requestAddresses();
+  try {
+    await wallet.switchChain({ id: chain.id });
+  } catch {
+    try { await wallet.addChain({ chain }); await wallet.switchChain({ id: chain.id }); }
+    catch (e) { log("Please switch your wallet to " + chain.name + ".", "err"); }
+  }
+  $("who").textContent = "Connected: " + short(me);
+  $("connectBtn").textContent = "Connected";
+  const eth = await pub.getBalance({ address: me });
+  if (eth === 0n) log(`Your wallet has no test ETH for fees. Get some free from the <a target="_blank" href="https://www.alchemy.com/faucets/unichain-sepolia">Unichain Sepolia faucet</a>, or ask the person who sent you this link.`, "err");
+  refresh();
+}
+if (window.ethereum) {
+  window.ethereum.on?.("accountsChanged", (a) => { me = a[0] ? getAddress(a[0]) : null; $("who").textContent = me ? "Connected: " + short(me) : ""; refresh(); });
+}
+
+// ---------- Reading ----------
+async function loadHook(addr) {
+  if (!isAddress(addr)) { $("setup").classList.remove("hidden"); return; }
+  hook = getAddress(addr);
+  try {
+    const k = await pub.readContract({ address: hook, abi: hookAbi, functionName: "poolKey" });
+    key = { currency0: k[0], currency1: k[1], fee: k[2], tickSpacing: k[3], hooks: k[4] };
+    $("setup").classList.add("hidden");
+    $("footer").innerHTML = `DepositLock contract: <a target="_blank" href="${chain.blockExplorers?.default.url}/address/${hook}">${hook}</a> · source: <a target="_blank" href="https://github.com/UltraRentz/depositlock-hook">github.com/UltraRentz/depositlock-hook</a>`;
+    refresh();
+  } catch (e) {
+    hook = null;
+    $("setup").classList.remove("hidden");
+    log("Couldn't read DepositLock at that address on " + chain.name + ".", "err");
+  }
+}
+
+async function allTenancies() {
+  const next = await pub.readContract({ address: hook, abi: hookAbi, functionName: "nextTenancyId" });
+  const ids = [];
+  for (let i = 1n; i < next; i++) ids.push(i);
+  return Promise.all(ids.map(async (id) => {
+    const [t, agent, value] = await Promise.all([
+      pub.readContract({ address: hook, abi: hookAbi, functionName: "tenancies", args: [id] }),
+      pub.readContract({ address: hook, abi: hookAbi, functionName: "agentOf", args: [id] }),
+      pub.readContract({ address: hook, abi: hookAbi, functionName: "valueOf", args: [id] }),
+    ]);
+    return { id, tenant: t[0], landlord: t[1], end: t[2], status: Number(t[3]), tenantOk: t[4], landlordOk: t[5], principal: t[7], agent, value };
+  }));
+}
+
+function card(t, role) {
+  const released = t.status === 3;
+  const earnings = t.value > t.principal ? t.value - t.principal : 0n;
+  const hasAgent = t.agent !== zeroAddress;
+  const pct = role === "tenant" ? (hasAgent ? 60n : 65n) : role === "landlord" ? 20n : 5n;
+  const myShare = earnings * pct / 100n;
+  const endDate = new Date(Number(t.end) * 1000).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+  const pill = released ? '<span class="pill done">Released</span>' : t.status === 2 ? '<span class="pill warn">In dispute</span>' : '<span class="pill">Held safely</span>';
+  const approvals = released ? "" : `<div class="muted">Sign-off: tenant ${t.tenantOk ? "✓" : "waiting"} · landlord ${t.landlordOk ? "✓" : "waiting"}</div>`;
+  const now = BigInt(Math.floor(Date.now() / 1000));
+  let actions = "";
+  if (!released && t.status === 1) {
+    if (role === "tenant") {
+      actions += t.tenantOk ? "" : `<button data-act="approve" data-id="${t.id}">Agree release</button>`;
+      if (now > t.end + CLAIM_WINDOW) actions += `<button class="secondary" data-act="unclaimed" data-id="${t.id}">Release (no claim made)</button>`;
+    }
+    if (role === "landlord") {
+      if (!t.landlordOk) actions += `<button data-act="sign" data-id="${t.id}">Sign release (no gas)</button><button class="secondary" data-act="approve" data-id="${t.id}">Agree release (pay gas)</button>`;
+      if (now <= t.end + CLAIM_WINDOW) actions += `<button class="secondary" data-act="claim" data-id="${t.id}">Raise a claim</button>`;
+    }
+  }
+  const who = role === "tenant" ? `Landlord ${short(t.landlord)}${hasAgent ? " · agent " + short(t.agent) : ""}` : `Tenant ${short(t.tenant)}`;
+  return `<div class="tenancy">
+    <div class="row" style="justify-content:space-between"><h3>Deposit #${t.id}</h3>${pill}</div>
+    <div class="muted">${who} · tenancy ends ${endDate}</div>
+    <div class="grid">
+      <div class="stat"><b>${money(t.principal)}</b><span>Deposit${role === "tenant" ? " (all comes back to you)" : ""}</span></div>
+      <div class="stat"><b>${released ? "Paid out" : earn(earnings)}</b><span>Earned so far</span></div>
+      <div class="stat"><b>${released ? "Paid out" : earn(myShare)}</b><span>Your share (${pct}%)</span></div>
+    </div>
+    ${approvals}
+    <div class="row" style="margin-top:8px">${actions}</div>
+    ${sigCodes[t.id] ? `<label>Sign-off code. Send this to your tenant or agent (valid 7 days):</label><textarea readonly onclick="this.select()">${sigCodes[t.id]}</textarea>` : ""}
+  </div>`;
+}
+
+async function refresh() {
+  if (!hook) return;
+  try {
+    const [total, paused] = await Promise.all([
+      pub.readContract({ address: hook, abi: hookAbi, functionName: "totalAssets" }),
+      pub.readContract({ address: hook, abi: hookAbi, functionName: "paused" }),
+    ]);
+    const list = await allTenancies();
+    const active = list.filter((t) => t.status !== 3);
+    const earned = active.reduce((s, t) => s + (t.value > t.principal ? t.value - t.principal : 0n), 0n);
+    $("poolStats").innerHTML = `
+      <div class="stat"><b>${money(total)}</b><span>Held in DepositLock</span></div>
+      <div class="stat"><b>${active.length}</b><span>Active deposits</span></div>
+      <div class="stat"><b>${earn(earned)}</b><span>Earned so far (active)</span></div>
+      <div class="stat"><b>${paused ? "Paused" : "Open"}</b><span>New deposits</span></div>`;
+    if (!me) return;
+    const bal = await pub.readContract({ address: key.currency0, abi: tokenAbi, functionName: "balanceOf", args: [me] });
+    $("balance").textContent = "You have " + money(bal) + " test £";
+    const render = (el, rows, role, empty) => { $(el).classList.remove("muted"); $(el).innerHTML = rows.length ? rows.map((t) => card(t, role)).join("") : `<span class="muted">${empty}</span>`; };
+    render("tenantList", list.filter((t) => same(t.tenant, me)).reverse(), "tenant", "No deposits yet. Pay one above.");
+    render("landlordList", list.filter((t) => same(t.landlord, me)).reverse(), "landlord", "No deposits name this wallet as landlord yet. Give your tenant your wallet address: " + me);
+    render("agentList", list.filter((t) => same(t.agent, me)).reverse(), "agent", "No tenancies name this wallet as agent yet. Give the tenant your wallet address: " + me);
+  } catch (e) { console.error(e); }
+}
+
+// ---------- Actions ----------
+$("connectBtn").onclick = () => connect().catch((e) => log(niceError(e), "err"));
+$("hookSave").onclick = () => { const a = $("hookInput").value.trim(); storeHook(a); loadHook(a); };
+
+$("faucetBtn").onclick = (e) => guarded(e.target, () =>
+  send("Get 1,000 test £", { address: key.currency0, abi: tokenAbi, functionName: "mint", args: [me, parseUnits("1000", 18)] }));
+
+$("depositBtn").onclick = (e) => guarded(e.target, async () => {
+  const amount = parseUnits(String($("depAmount").value || "0"), 18);
+  const landlord = $("depLandlord").value.trim();
+  const agent = $("depAgent").value.trim();
+  const months = BigInt(Math.max(1, Number($("depMonths").value || 12)));
+  if (!isAddress(landlord)) throw new Error("Enter the landlord's wallet address (starts with 0x).");
+  if (agent && !isAddress(agent)) throw new Error("The letting agent's address doesn't look right.");
+  const bal = await pub.readContract({ address: key.currency0, abi: tokenAbi, functionName: "balanceOf", args: [me] });
+  if (bal < amount) throw new Error("Not enough test £. Tap “Get 1,000 test £” first.");
+  const end = BigInt(Math.floor(Date.now() / 1000)) + months * 30n * 24n * 3600n;
+  await ensureAllowance(key.currency0, hook, amount);
+  if (agent) await send("Pay deposit", { address: hook, abi: hookAbi, functionName: "depositWithAgent", args: [me, amount, getAddress(landlord), getAddress(agent), end] });
+  else await send("Pay deposit", { address: hook, abi: hookAbi, functionName: "deposit", args: [amount, getAddress(landlord), end] });
+});
+
+$("tradeBtn").onclick = (e) => guarded(e.target, async () => {
+  const size = parseUnits("10", 18);
+  for (const token of [key.currency0, key.currency1]) {
+    const b = await pub.readContract({ address: token, abi: tokenAbi, functionName: "balanceOf", args: [me] });
+    if (b < size * 2n) await send("Get test tokens for trading", { address: token, abi: tokenAbi, functionName: "mint", args: [me, parseUnits("100", 18)] });
+    await ensureAllowance(token, SWAP_ROUTER, size * 2n);
+  }
+  const settings = { takeClaims: false, settleUsingBurn: false };
+  await send("Trade: buy", { address: SWAP_ROUTER, abi: routerAbi, functionName: "swap", args: [key, { zeroForOne: false, amountSpecified: -size, sqrtPriceLimitX96: MAX_PRICE_LIMIT }, settings, "0x"] });
+  await send("Trade: sell", { address: SWAP_ROUTER, abi: routerAbi, functionName: "swap", args: [key, { zeroForOne: true, amountSpecified: -size, sqrtPriceLimitX96: MIN_PRICE_LIMIT }, settings, "0x"] });
+});
+
+document.addEventListener("click", (e) => {
+  const b = e.target.closest("button[data-act]");
+  if (!b) return;
+  const id = BigInt(b.dataset.id);
+  const act = b.dataset.act;
+  if (act === "approve") guarded(b, () => send(`Agree release of #${id}`, { address: hook, abi: hookAbi, functionName: "approveRelease", args: [id] }));
+  if (act === "unclaimed") guarded(b, () => send(`Release #${id}`, { address: hook, abi: hookAbi, functionName: "releaseUnclaimed", args: [id] }));
+  if (act === "claim") {
+    if (!confirm("Raise a claim on this deposit? An independent arbiter will then decide how it is split.")) return;
+    guarded(b, () => send(`Raise claim on #${id}`, { address: hook, abi: hookAbi, functionName: "raiseClaim", args: [id] }));
+  }
+  if (act === "sign") guarded(b, async () => {
+    const nonce = await pub.readContract({ address: hook, abi: hookAbi, functionName: "nonces", args: [me] });
+    const deadline = BigInt(Math.floor(Date.now() / 1000) + 7 * 24 * 3600);
+    const signature = await wallet.signTypedData({
+      account: me,
+      domain: { name: "DepositLock", version: "1", chainId: chain.id, verifyingContract: hook },
+      types: { ReleaseApproval: [
+        { name: "tenancyId", type: "uint256" }, { name: "signer", type: "address" },
+        { name: "nonce", type: "uint256" }, { name: "deadline", type: "uint256" },
+      ] },
+      primaryType: "ReleaseApproval",
+      message: { tenancyId: id, signer: me, nonce, deadline },
+    });
+    const code = btoa(JSON.stringify({ id: id.toString(), signer: me, deadline: deadline.toString(), signature }));
+    sigCodes[id] = code;
+    log(`Signed release of #${id}. No gas used. Send the code to your tenant or agent.`);
+  });
+});
+
+$("relayBtn").onclick = (e) => guarded(e.target, async () => {
+  let s;
+  try { s = JSON.parse(atob($("sigInput").value.trim())); } catch { throw new Error("That sign-off code isn't valid. Copy the whole code."); }
+  await send(`Submit sign-off for #${s.id}`, { address: hook, abi: hookAbi, functionName: "approveReleaseWithSig", args: [BigInt(s.id), getAddress(s.signer), BigInt(s.deadline), s.signature] });
+  $("sigInput").value = "";
+});
+
+// Tabs
+document.querySelectorAll("#tabs button").forEach((b) => b.onclick = () => {
+  document.querySelectorAll("#tabs button").forEach((x) => x.classList.toggle("on", x === b));
+  for (const r of ["tenant", "landlord", "agent"]) $("role-" + r).classList.toggle("hidden", r !== b.dataset.role);
+});
+
+// Start
+loadHook(params.get("hook") || storedHook() || "");
+setInterval(refresh, 15000);
+</script>
+</body>
+</html>
